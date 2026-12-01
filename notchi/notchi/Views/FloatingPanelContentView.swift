@@ -11,6 +11,7 @@ struct FloatingPanelContentView: View {
 
     @ObservedObject private var updateManager = UpdateManager.shared
     @AppStorage(AppSettings.isMutedKey) private var isMuted = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage(AppSettings.showGrassIslandKey) private var showGrassIsland = true
     @State private var showingSettings = false
     @State private var settingsPath: [SettingsScreen] = []
@@ -283,13 +284,23 @@ struct FloatingPanelContentView: View {
         if showsGrassIsland {
             let islandSize = CGSize(width: proxy.size.width, height: grassHeight)
             let spriteSize = SpriteLayout.size * SpriteLayout.spriteScale(panelScale: panelScale)
-            targets.sprites = SpriteLayout.depthSorted(sessionStore.islandSessions).map { session in
-                FloatingPanelHover.Target(
+            let sessions = sessionStore.islandSessions
+            let now = Date()
+            targets.sprites = SpriteLayout.depthSorted(sessions).map { session in
+                // Where the sprite stands right now (strolls move it) and how big it is (context growth).
+                let stroll = SpriteLayout.stroll(
+                    for: session,
+                    among: sessions,
+                    totalWidth: islandSize.width,
+                    reduceMotion: reduceMotion
+                )
+                return FloatingPanelHover.Target(
                     sessionId: session.id,
                     frame: FloatingPanelHover.spriteFrame(
-                        xOffset: SpriteLayout.xOffset(xPosition: session.spriteXPosition, totalWidth: islandSize.width),
+                        xOffset: SpriteLayout.xOffset(xPosition: session.spriteXPosition, totalWidth: islandSize.width)
+                            + stroll.pose(at: now).xOffset,
                         yOffset: session.spriteYOffset,
-                        spriteSize: spriteSize,
+                        spriteSize: spriteSize * SpriteGrowth.scale(for: session),
                         islandSize: islandSize
                     )
                 )
