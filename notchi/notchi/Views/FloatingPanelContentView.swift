@@ -283,24 +283,24 @@ struct FloatingPanelContentView: View {
         var targets = FloatingPanelHover.Targets()
         if showsGrassIsland {
             let islandSize = CGSize(width: proxy.size.width, height: grassHeight)
-            let spriteSize = SpriteLayout.size * SpriteLayout.spriteScale(panelScale: panelScale)
             let sessions = sessionStore.islandSessions
+            let places = SpriteLayout.places(
+                for: sessions,
+                islandSize: islandSize,
+                panelScale: panelScale,
+                reduceMotion: reduceMotion
+            )
             let now = Date()
-            targets.sprites = SpriteLayout.depthSorted(sessions).map { session in
+            targets.sprites = SpriteLayout.depthSorted(sessions).compactMap { session in
+                guard let place = places[session.id] else { return nil }
                 // Where the sprite stands right now (strolls move it) and how big it is (context growth).
-                let stroll = SpriteLayout.stroll(
-                    for: session,
-                    among: sessions,
-                    totalWidth: islandSize.width,
-                    reduceMotion: reduceMotion
-                )
+                let position = place.position(at: now)
                 return FloatingPanelHover.Target(
                     sessionId: session.id,
                     frame: FloatingPanelHover.spriteFrame(
-                        xOffset: SpriteLayout.xOffset(xPosition: session.spriteXPosition, totalWidth: islandSize.width)
-                            + stroll.pose(at: now).xOffset,
-                        yOffset: session.spriteYOffset,
-                        spriteSize: spriteSize * SpriteGrowth.scale(for: session),
+                        xOffset: position.x,
+                        yOffset: position.y,
+                        spriteSize: place.size * SpriteGrowth.scale(for: session),
                         islandSize: islandSize
                     )
                 )
