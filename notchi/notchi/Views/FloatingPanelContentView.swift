@@ -26,6 +26,8 @@ struct FloatingPanelContentView: View {
     static let fallbackHeaderHeight: CGFloat = 32
     private static let islandBadgeLeadingInset: CGFloat = 30
     private static let islandBadgeBottomInset: CGFloat = 6
+    // Far enough in to sit inside the rounded corner.
+    private static let resizeGripInset: CGFloat = 6
 
     private var sessionStore: SessionStore {
         stateMachine.sessionStore
@@ -124,16 +126,36 @@ struct FloatingPanelContentView: View {
                 activityToggle
             }
         }
+        .overlay(alignment: .bottomTrailing) {
+            if !controller.isLocked {
+                ResizeGrip(zoom: controller.zoom) { pressZoom, offset in
+                    controller.resize(from: pressZoom, draggedBy: offset)
+                }
+                .frame(width: ResizeGrip.size, height: ResizeGrip.size)
+                .padding(Self.resizeGripInset)
+                .accessibilityLabel(String(localized: "Resize"))
+            }
+        }
         .clipShape(RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous))
         .environment(\.panelScale, panelScale)
-        // Only a sleeping display pauses the sprites here; the notch panel's occlusion says nothing about this window.
-        .environment(\.isAnimationPaused, animationVisibility.isDisplayAsleep)
+        // The notch panel's occlusion says nothing about this window: its sprites hold still
+        // while the display sleeps or while it steps aside for the open notch.
+        .environment(\.isAnimationPaused, animationVisibility.isDisplayAsleep || controller.isSuspended)
+        // Number keys pressed in the open notch must not also answer a question in this hidden panel.
+        .environment(\.answersQuestionShortcuts, !controller.isSuspended)
         .fixedSize()
         .onGeometryChange(for: CGSize.self) { proxy in
             proxy.size
         } action: { size in
             controller.contentSizeDidChange(size)
         }
+        // The zoom is a scale of the finished layout, because nothing else is uniform: the panel scale only
+        // stretches the containers, while text, sprites and buttons step between two sizes and paddings stay put.
+        .scaleEffect(controller.zoom, anchor: .topLeading)
+        // The panel resizes around its top-left corner, so the content stays pinned there
+        // instead of drifting to the centre while the window catches up with a new size.
+        // No minimum, or a panel zoomed below its natural size would be pushed back out to it.
+        .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .topLeading)
         .animation(.easeInOut(duration: 0.25), value: panelMode)
         .onChange(of: sessionStore.activeSessionCount) { _, count in
             if count < 2 {
