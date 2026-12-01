@@ -384,6 +384,175 @@ final class FloatingPanelGeometryTests: XCTestCase {
         XCTAssertEqual(frame.maxY, island.height)
     }
 
+    // MARK: Hover follows the island's places
+
+    private static let strollStart = Date(timeIntervalSinceReferenceDate: 1_000)
+
+    private func place(home: CGPoint, size: CGFloat = 64, growth: CGFloat = 1, strolls: Bool = false, seed: String = "hovered") -> SpritePlace {
+        SpritePlace(
+            home: home,
+            size: size,
+            growth: growth,
+            stroll: GrassSpriteStroll(
+                seed: seed,
+                clock: StrollClock(runningSince: strolls ? Self.strollStart : nil),
+                room: GrassSpriteStroll.Area(x: -20...20, y: -8...8),
+                reduceMotion: false
+            )
+        )
+    }
+
+    func testHoverTargetIsTheSpritesPlaceAtItsGrownSize() {
+        // 48pt, as on a crowded island, grown 1.25x: 60pt from the feet up.
+        let targets = FloatingPanelHover.spriteTargets(
+            sessionIds: ["grown"],
+            places: ["grown": place(home: CGPoint(x: -100, y: -20), size: 48, growth: 1.25)],
+            islandSize: island,
+            at: Self.strollStart
+        )
+
+        XCTAssertEqual(targets, [
+            FloatingPanelHover.Target(sessionId: "grown", frame: CGRect(x: 90, y: 160, width: 60, height: 60)),
+        ])
+    }
+
+    func testHoverTargetFollowsAStrollingSprite() {
+        let walker = place(home: CGPoint(x: 0, y: -100), growth: 1.4, strolls: true)
+        var frames = Set<[CGFloat]>()
+
+        for date in stride(from: 0, through: 3600, by: 1).map(Self.strollStart.addingTimeInterval) {
+            let position = walker.position(at: date)
+            let targets = FloatingPanelHover.spriteTargets(sessionIds: ["walker"], places: ["walker": walker], islandSize: island, at: date)
+
+            XCTAssertEqual(targets.count, 1)
+            XCTAssertEqual(
+                targets.first?.frame,
+                FloatingPanelHover.spriteFrame(xOffset: position.x, yOffset: position.y, spriteSize: 64 * 1.4, islandSize: island)
+            )
+            frames.insert([targets.first?.frame.minX ?? 0, targets.first?.frame.maxY ?? 0])
+        }
+        XCTAssertGreaterThan(frames.count, 1)
+    }
+
+    func testHoverTargetsComeBackToFrontByWhereTheSpritesStandNow() {
+        let places = [
+            "front": place(home: CGPoint(x: 0, y: -10)),
+            "back": place(home: CGPoint(x: 20, y: -90)),
+            "middle": place(home: CGPoint(x: 10, y: -50)),
+        ]
+        let targets = FloatingPanelHover.Targets(sprites: FloatingPanelHover.spriteTargets(
+            sessionIds: ["front", "back", "middle", "gone"],
+            places: places,
+            islandSize: island,
+            at: Self.strollStart
+        ))
+
+        XCTAssertEqual(targets.sprites.map(\.sessionId), ["back", "middle", "front"])
+        // The front two overlap here, and the one standing nearer is the one under the cursor.
+        XCTAssertEqual(targets.sessionId(at: CGPoint(x: 230, y: 180)), "front")
+        XCTAssertEqual(targets.sessionId(at: CGPoint(x: 230, y: 100)), "back")
+    }
+
+    func testSpritesStandingLevelKeepTheIslandsOrder() {
+        let places = ["first": place(home: CGPoint(x: 0, y: -30)), "second": place(home: CGPoint(x: 10, y: -30))]
+        let targets = FloatingPanelHover.spriteTargets(sessionIds: ["first", "second"], places: places, islandSize: island, at: Self.strollStart)
+
+        XCTAssertEqual(targets.map(\.sessionId), ["first", "second"])
+    }
+
+    /// Sessions placed one after another, as the store places them, each with its context window full.
+    private func fullSessions(_ count: Int) -> [SessionData] {
+        var sessions: [SessionData] = []
+        for index in 0..<count {
+            let session = SessionData(
+                sessionId: "floating-\(index)-\(UUID().uuidString)",
+                cwd: "/tmp",
+                existingXPositions: sessions.map(\.spriteXPosition),
+                sessionStartTime: Self.strollStart
+            )
+            session.updateContextTokens(SessionData.standardContextWindow)
+            sessions.append(session)
+        }
+        return sessions
+    }
+
+    /// The window's island at a panel size, with its sprites placed as the window places them.
+    private func floatingIsland(_ sessions: [SessionData], panelScale: CGFloat = 1) -> (size: CGSize, places: [String: SpritePlace]) {
+        let size = CGSize(
+            width: NotchConstants.expandedPanelContentWidth * panelScale + 2 * FloatingPanelContentView.horizontalInset,
+            height: FloatingPanelContentView.islandHeight(headerHeight: 32, panelScale: panelScale)
+        )
+        let places = SpriteLayout.places(
+            for: sessions,
+            islandSize: size,
+            ceiling: FloatingPanelContentView.islandCeiling(panelScale: panelScale),
+            panelScale: panelScale,
+            reduceMotion: false
+        )
+        return (size, places)
+    }
+
+    func testFloatingIslandsHoverTargetsMatchItsPlaces() throws {
+        let sessions = fullSessions(7)
+        let island = floatingIsland(sessions)
+        let date = Self.strollStart.addingTimeInterval(900)
+
+        let targets = FloatingPanelHover.spriteTargets(
+            sessionIds: SpriteLayout.depthSorted(sessions).map(\.id),
+            places: island.places,
+            islandSize: island.size,
+            at: date
+        )
+
+        XCTAssertEqual(targets.count, 7)
+        for target in targets {
+            let place = try XCTUnwrap(island.places[target.sessionId])
+            let position = place.position(at: date)
+
+            // Seven share the island at three quarters of their size, and a full context grows each
+            // up to 1.4x, as far as it has room where it stands.
+            XCTAssertEqual(target.frame.width, place.size(at: date), accuracy: 0.0001)
+            XCTAssertEqual(target.frame.width, target.frame.height)
+            XCTAssertGreaterThanOrEqual(target.frame.width, 48)
+            XCTAssertLessThanOrEqual(target.frame.width, 48 * 1.4 + 0.0001)
+            XCTAssertEqual(target.frame.midX, island.size.width / 2 + position.x, accuracy: 0.0001)
+            XCTAssertEqual(target.frame.maxY, island.size.height + position.y, accuracy: 0.0001)
+        }
+        XCTAssertEqual(targets.map(\.frame.maxY), targets.map(\.frame.maxY).sorted())
+    }
+
+    func testFloatingIslandsCeilingIsALittleBelowItsHeaderButtons() {
+        let buttonRow = NotchContentView.expandedHeaderTopPadding + PanelHeaderButton.baseSize
+
+        XCTAssertEqual(FloatingPanelContentView.islandCeiling(panelScale: 1), buttonRow + 4)
+        XCTAssertEqual(FloatingPanelContentView.islandCeiling(panelScale: 1.25), buttonRow * 1.25 + 4)
+    }
+
+    // A sprite's tap target lies on top of the header, so a sprite reaching behind a button would take its
+    // clicks, the lock's among them, which is the only way out of letting clicks through.
+    func testNoSpriteReachesBehindTheWindowsHeaderButtonsHoweverMuchItHasGrown() {
+        let dates = stride(from: 0, through: 3600, by: 1).map(Self.strollStart.addingTimeInterval)
+
+        for panelScale in [CGFloat(1), 1.25] {
+            let buttonRow = (NotchContentView.expandedHeaderTopPadding + PanelHeaderButton.baseSize) * panelScale
+            for count in [1, 3, 7, 9] {
+                let sessions = fullSessions(count)
+                let island = floatingIsland(sessions, panelScale: panelScale)
+                let sessionIds = sessions.map(\.id)
+
+                for date in dates {
+                    let targets = FloatingPanelHover.spriteTargets(sessionIds: sessionIds, places: island.places, islandSize: island.size, at: date)
+
+                    XCTAssertEqual(targets.count, count)
+                    for target in targets {
+                        XCTAssertGreaterThanOrEqual(target.frame.minY, buttonRow + 4 - 0.001, "\(count) at \(panelScale)")
+                        XCTAssertLessThanOrEqual(target.frame.maxY, island.size.height - 5 + 0.001, "\(count) at \(panelScale)")
+                    }
+                }
+            }
+        }
+    }
+
     func testTheCursorHoversTheSpriteItIsOver() {
         let targets = FloatingPanelHover.Targets(sprites: [sprite("left", xOffset: -120), sprite("right", xOffset: 120)])
 

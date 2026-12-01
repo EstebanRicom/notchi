@@ -21,8 +21,10 @@ enum SpriteLayout {
     }
 }
 
-/// Where the island is shown. In the notch its top edge is the screen's, behind the notch and the header
-/// buttons, so nothing can be drawn high on it; a floating island has that room.
+/// Where the island is shown, which decides where a hovered sprite's name goes. In the notch the island's
+/// top edge is the screen's, behind the notch and the header buttons, so a name can't be drawn high on it;
+/// a floating island has that room. How far below its top edge the sprites themselves stay is the ceiling
+/// each host passes.
 enum IslandPlacement {
     case notch
     case floating
@@ -67,7 +69,8 @@ struct SpriteNameLabelPosition: Equatable {
     }
 
     /// `spriteX` is the sprite's center from the island's center, and `spriteYOffset` its feet from the
-    /// island's bottom edge (negative is up), as the sprite itself is offset.
+    /// island's bottom edge (negative is up), both where it stands now. `spriteSize` is the size it is drawn
+    /// at now, so a sprite that has grown from its feet moves a name over it up and a name beside it outward.
     static func resolve(
         placement: IslandPlacement,
         spriteX: CGFloat,
@@ -178,8 +181,9 @@ struct GrassIslandView: View {
     @AppStorage(AppSettings.islandBackgroundKey) private var backgroundRaw = IslandBackground.grassland.rawValue
 
     let sessions: [SessionData]
-    /// How far below its top edge the island's sprites must stay: whatever its host hangs over the
-    /// grass there, like the notch panel's header buttons. An island with its top to itself has none.
+    /// How far below its top edge the island's sprites must stay, however much they have grown:
+    /// whatever its host hangs over the grass there, like the header buttons of the notch panel and
+    /// of the floating window. An island with its top to itself has none.
     var ceiling: CGFloat = 0
     var selectedSessionId: String?
     var hoveredSessionId: String?
@@ -191,7 +195,6 @@ struct GrassIslandView: View {
     @Environment(\.isAnimationPaused) private var isAnimationPaused
     @Environment(\.panelScale) private var panelScale
     @Environment(\.islandPlacement) private var islandPlacement
-    @Environment(\.islandCeiling) private var islandCeiling
 
     var body: some View {
         GeometryReader { geometry in
@@ -201,12 +204,6 @@ struct GrassIslandView: View {
                 ceiling: ceiling,
                 panelScale: panelScale,
                 reduceMotion: reduceMotion
-            )
-            let room = SpriteRoom(
-                placement: islandPlacement,
-                islandHeight: geometry.size.height,
-                ceiling: islandCeiling,
-                spriteSize: SpriteLayout.size * SpriteLayout.spriteScale(panelScale: panelScale)
             )
             ZStack(alignment: .bottom) {
                 IslandBackgroundView(background: IslandBackground.resolve(backgroundRaw))
@@ -223,7 +220,6 @@ struct GrassIslandView: View {
                                         state: appearance.spriteState(for: session),
                                         sessionId: session.id,
                                         place: place,
-                                        growth: room.scale(for: session),
                                         glowOpacity: glowOpacity(for: session.id),
                                         hueRotation: appearance.spriteHueRotation(for: session)
                                     )
@@ -242,15 +238,21 @@ struct GrassIslandView: View {
                     // Follows a strolling sprite at the same rate as its tap target.
                     TimelineView(.animation(minimumInterval: SpriteLayout.followInterval, paused: isAnimationPaused || !place.stroll.isActive)) { timeline in
                         let spot = place.position(at: timeline.date)
-                        let position = SpriteNameLabelPosition.resolve(
-                            placement: islandPlacement,
-                            spriteX: spot.x,
-                            spriteYOffset: spot.y,
-                            spriteSize: place.size,
-                            labelHeight: SpriteNameLabelPosition.labelHeight(panelScale: panelScale)
+                        SpriteNameLabel(
+                            name: Self.hoverLabel(for: hovered),
+                            position: SpriteNameLabelPosition.resolve(
+                                placement: islandPlacement,
+                                spriteX: spot.x,
+                                spriteYOffset: spot.y,
+                                spriteSize: place.size(at: timeline.date),
+                                labelHeight: SpriteNameLabelPosition.labelHeight(panelScale: panelScale)
+                            )
                         )
-                        SpriteNameLabel(name: Self.hoverLabel(for: hovered), position: position)
-                            .modifier(SpriteGrowthLift(session: hovered, side: position.side, room: room))
+                        // Eases along with its sprite when that grows or is moved to a new spot.
+                        .animation(reduceMotion ? nil : SpriteGrowth.animation, value: place.growth)
+                        .animation(reduceMotion ? nil : SpriteLayout.rearrangeAnimation, value: place.arrangement)
+                        // Another sprite's label starts at that sprite instead of gliding over from this one.
+                        .id(hovered.id)
                     }
                     .transition(.opacity)
                 }
@@ -345,11 +347,10 @@ struct GrassTapOverlay: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.isAnimationPaused) private var isAnimationPaused
     @Environment(\.panelScale) private var panelScale
-    @Environment(\.islandPlacement) private var islandPlacement
-    @Environment(\.islandCeiling) private var islandCeiling
 
     var body: some View {
         GeometryReader { geometry in
+            // The same places the island draws its sprites at, so each target covers its sprite.
             let places = SpriteLayout.places(
                 for: sessions,
                 islandSize: geometry.size,
@@ -357,18 +358,11 @@ struct GrassTapOverlay: View {
                 panelScale: panelScale,
                 reduceMotion: reduceMotion
             )
-            // The same room the island grows its sprites in, so each target covers its sprite.
-            let room = SpriteRoom(
-                placement: islandPlacement,
-                islandHeight: geometry.size.height,
-                ceiling: islandCeiling,
-                spriteSize: SpriteLayout.size * SpriteLayout.spriteScale(panelScale: panelScale)
-            )
             ZStack(alignment: .bottom) {
                 Color.clear
 
                 if !sessions.isEmpty {
-                    // Each target follows its sprite's stroll, and the nearer sprite's target is the one on top.
+                    // Each target follows its sprite's stroll and growth, and the nearer sprite's target is the one on top.
                     TimelineView(.animation(minimumInterval: SpriteLayout.followInterval, paused: isAnimationPaused || !places.values.contains { $0.stroll.isActive })) { timeline in
                         ZStack(alignment: .bottom) {
                             ForEach(SpriteLayout.depthSorted(sessions)) { session in
@@ -376,7 +370,7 @@ struct GrassTapOverlay: View {
                                     let position = place.position(at: timeline.date)
                                     SpriteTapTarget(
                                         session: session,
-                                        size: place.size * room.scale(for: session),
+                                        size: place.size(at: timeline.date),
                                         hoveredSessionId: $hoveredSessionId,
                                         onTap: { onSelectSession?(session.id) }
                                     )
@@ -480,7 +474,6 @@ private struct GrassSpriteView: View {
     let state: NotchiState
     let sessionId: String
     let place: SpritePlace
-    var growth: CGFloat = 1
     var glowOpacity: Double = 0
     var hueRotation: Angle?
 
@@ -531,7 +524,8 @@ private struct GrassSpriteView: View {
                         .offset(y: 4)
                 }
             }
-            .modifier(SpriteGrowthEffect(scale: growth))
+            // Grown from the feet, as far as fits where the sprite stands in this frame.
+            .modifier(SpriteGrowthEffect(scale: place.growth(atDepth: place.home.y + pose.yOffset)))
             .rotationEffect(.degrees(swayDegrees(at: timeline.date, amplitude: motion.swayAmplitude)), anchor: .bottom)
             .offset(
                 x: pose.xOffset + trembleOffset(at: timeline.date, amplitude: motion.trembleAmplitude),

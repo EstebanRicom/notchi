@@ -6,13 +6,33 @@ struct SpritePlace: Equatable {
     /// The sprite's fixed spot: its feet, sideways from the middle of the island's bottom edge and
     /// up from it (negative).
     let home: CGPoint
+    /// The sprite's size before its session's context grows it. The island is laid out with this
+    /// one: the depths sprites may stand at and the room they keep from each other.
     let size: CGFloat
+    /// How much bigger its session's context makes the sprite, where it has the room.
+    var growth: CGFloat = 1
+    /// How far above the island's bottom edge the sprite's frame may reach as it grows, which is up
+    /// to the island's ceiling. A place made without one lets the sprite grow freely.
+    var headroom: CGFloat?
     let stroll: GrassSpriteStroll
 
     /// Where the sprite's feet are now.
     func position(at date: Date) -> CGPoint {
         let pose = stroll.pose(at: date)
         return CGPoint(x: home.x + pose.xOffset, y: home.y + pose.yOffset)
+    }
+
+    /// How much of its growth a sprite standing with its feet at this depth shows. It grows up from
+    /// its feet, so the nearer the ceiling it stands the less fits, down to nothing: it is never
+    /// drawn smaller than its own size, which the island's depths already keep under the ceiling.
+    func growth(atDepth yOffset: CGFloat) -> CGFloat {
+        guard let headroom, size > 0 else { return growth }
+        return min(growth, max(1, (headroom + yOffset) / size))
+    }
+
+    /// How big the sprite is drawn now: its size times as much of its growth as fits where it stands.
+    func size(at date: Date) -> CGFloat {
+        size * growth(atDepth: position(at: date).y)
     }
 
     /// What a session coming or going can change, and so what is worth animating when it does.
@@ -45,8 +65,10 @@ extension SpriteLayout {
         }
     }
 
-    /// A sprite's drawn size. Whatever scales a sprite belongs here as one more factor, so that
-    /// the sprite, its tap target and the room it keeps from the others all follow.
+    /// A sprite's size on the island before its context grows it. Whatever scales every sprite
+    /// belongs here as one more factor, so that the sprite, its tap target and the room it keeps
+    /// from the others all follow. Growth is each sprite's own and depends on where it stands, so
+    /// `SpritePlace.size(at:)` multiplies it in.
     static func spriteSize(panelScale: CGFloat, crowdScale: CGFloat = 1) -> CGFloat {
         size * spriteScale(panelScale: panelScale) * crowdScale
     }
@@ -122,8 +144,8 @@ extension SpriteLayout {
     }
 
     /// Every session's place on an island of this size, by session id.
-    /// - Parameter ceiling: how far below the island's top edge sprites must stay; 0 lets them
-    ///   stand right up to it.
+    /// - Parameter ceiling: how far below the island's top edge sprites must stay, standing and
+    ///   grown; 0 lets them reach right up to it.
     static func places(
         for sessions: [SessionData],
         islandSize: CGSize,
@@ -154,6 +176,8 @@ extension SpriteLayout {
             places[session.id] = SpritePlace(
                 home: homes[index],
                 size: size,
+                growth: SpriteGrowth.scale(for: session),
+                headroom: islandSize.height - ceiling,
                 stroll: GrassSpriteStroll(
                     seed: session.id,
                     clock: session.strollClock,

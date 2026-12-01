@@ -417,22 +417,15 @@ struct NotchContentView: View {
         PanelHeaderButton.baseSize + expandedHeaderTopPadding
     }
 
-    /// The gap sprites keep under the header buttons. It also takes the point and a half that a working
-    /// sprite bobs.
-    static let islandCeilingMargin: CGFloat = 4
-
-    /// How far down from its top edge the island is covered: by the notch, or by the header buttons where
-    /// their row reaches lower than the notch.
-    static func islandCeiling(notchHeight: CGFloat, panelScale: CGFloat) -> CGFloat {
-        max(notchHeight, expandedHeaderRowHeight * panelScale) + islandCeilingMargin
-    }
-
+    /// The air sprites keep under the header's buttons. It also takes the point and a half that a
+    /// working sprite bobs, and the hop of a strolling one.
     private static let islandCeilingGap: CGFloat = 4
 
     /// How far below its top edge the island's sprites must stay: under the header's buttons, with a
-    /// little air, so neither a sprite nor its speech bubble runs into them.
-    static func islandCeiling(panelScale: CGFloat) -> CGFloat {
-        expandedHeaderRowHeight * panelScale + islandCeilingGap
+    /// little air, so neither a sprite nor its speech bubble runs into them. A notch that reaches
+    /// lower than the buttons' row takes its place.
+    static func islandCeiling(notchHeight: CGFloat = 0, panelScale: CGFloat) -> CGFloat {
+        max(notchHeight, expandedHeaderRowHeight * panelScale) + islandCeilingGap
     }
 
     static func expandedPanelHeight(mode: ExpandedPanelMode, notchHeight: CGFloat) -> CGFloat {
@@ -475,7 +468,7 @@ struct NotchContentView: View {
                 if shouldRenderGrassIsland {
                     GrassIslandView(
                         sessions: sessionStore.islandSessions,
-                        ceiling: Self.islandCeiling(panelScale: panelScale),
+                        ceiling: islandCeiling,
                         selectedSessionId: sessionStore.selectedSessionId,
                         hoveredSessionId: hoveredSessionId,
                         handoffSessionId: spriteHandoff?.sessionId,
@@ -483,7 +476,6 @@ struct NotchContentView: View {
                         isHandoffCollapsing: spriteHandoff?.direction == .collapsing
                     )
                     .environment(\.panelScale, panelScale)
-                    .environment(\.islandCeiling, islandCeiling)
                     .frame(height: grassHeight, alignment: .bottom)
                     .opacity(shouldShowGrassIsland ? 1 : 0)
                     .animation(grassIslandOpacityAnimation, value: shouldShowGrassIsland)
@@ -494,7 +486,7 @@ struct NotchContentView: View {
             if shouldShowGrassIsland {
                 GrassTapOverlay(
                     sessions: sessionStore.islandSessions,
-                    ceiling: Self.islandCeiling(panelScale: panelScale),
+                    ceiling: islandCeiling,
                     hoveredSessionId: $hoveredSessionId,
                     handoffSessionId: spriteHandoff?.sessionId,
                     handoffProgress: spriteHandoffProgress,
@@ -504,7 +496,6 @@ struct NotchContentView: View {
                     }
                 )
                 .environment(\.panelScale, panelScale)
-                .environment(\.islandCeiling, islandCeiling)
                 .frame(height: grassHeight, alignment: .bottom)
             }
         }

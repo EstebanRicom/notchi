@@ -52,6 +52,131 @@ final class GrassIslandHoverLabelTests: XCTestCase {
         }
     }
 
+    // The window's island keeps its sprites, grown or not, 40pt under its top edge, which is room for the
+    // 17pt name and its gap over any of them, wherever they stroll.
+    func testFloatingWindowsIslandHasRoomForTheNameOverEverySprite() {
+        let start = Date(timeIntervalSinceReferenceDate: 1_000)
+        let dates = stride(from: 0, through: 3600, by: 1).map(start.addingTimeInterval)
+
+        for panelScale in [CGFloat(1), 1.25] {
+            let island = CGSize(
+                width: NotchConstants.expandedPanelContentWidth * panelScale + 2 * FloatingPanelContentView.horizontalInset,
+                height: FloatingPanelContentView.islandHeight(headerHeight: 32, panelScale: panelScale)
+            )
+            let labelHeight = SpriteNameLabelPosition.labelHeight(panelScale: panelScale)
+            for count in [1, 3, 7] {
+                var sessions: [SessionData] = []
+                for index in 0..<count {
+                    let session = SessionData(
+                        sessionId: "named-\(index)-\(UUID().uuidString)",
+                        cwd: "/tmp",
+                        existingXPositions: sessions.map(\.spriteXPosition),
+                        sessionStartTime: start
+                    )
+                    session.updateContextTokens(SessionData.standardContextWindow)
+                    sessions.append(session)
+                }
+                let places = SpriteLayout.places(
+                    for: sessions,
+                    islandSize: island,
+                    ceiling: FloatingPanelContentView.islandCeiling(panelScale: panelScale),
+                    panelScale: panelScale,
+                    reduceMotion: false
+                )
+
+                for place in places.values {
+                    for date in dates {
+                        let spot = place.position(at: date)
+                        let label = position(
+                            .floating,
+                            spriteX: spot.x,
+                            spriteYOffset: spot.y,
+                            spriteSize: place.size(at: date),
+                            labelHeight: labelHeight
+                        )
+
+                        XCTAssertEqual(label.side, .above)
+                        // Its top edge, up from the island's bottom edge.
+                        XCTAssertLessThanOrEqual(-label.offset.height + labelHeight, island.height, "\(count) at \(panelScale)")
+                    }
+                }
+            }
+        }
+    }
+
+    // MARK: - Around a sprite that has grown
+
+    // A sprite grows up and out from its feet, and the name is placed around the size it is drawn at.
+    // 64pt grown 1.4x is 89.6pt: 25.6pt taller, and 12.8pt wider on each side.
+    private let grownSize: CGFloat = 89.6
+
+    func testNameAboveAGrownSpriteRisesWithIt() {
+        let plain = position(.floating, spriteYOffset: -5)
+        let grown = position(.floating, spriteYOffset: -5, spriteSize: grownSize)
+
+        XCTAssertEqual(grown.side, .above)
+        XCTAssertEqual(grown.offset.width, plain.offset.width)
+        XCTAssertEqual(grown.offset.height - plain.offset.height, -25.6, accuracy: 0.0001)
+    }
+
+    // The feet stay where the name hangs from.
+    func testNameUnderAGrownSpriteStaysPut() {
+        XCTAssertEqual(
+            position(.notch, spriteYOffset: -40, spriteSize: grownSize),
+            position(.notch, spriteYOffset: -40)
+        )
+    }
+
+    func testNameBesideAGrownSpriteIsPushedOutward() {
+        let right = position(.notch, spriteX: -120, spriteYOffset: -5, spriteSize: grownSize)
+        let left = position(.notch, spriteX: 120, spriteYOffset: -5, spriteSize: grownSize)
+
+        XCTAssertEqual(right.side, .right)
+        XCTAssertEqual(right.offset.width - position(.notch, spriteX: -120, spriteYOffset: -5).offset.width, 12.8, accuracy: 0.0001)
+        XCTAssertEqual(right.offset.height, -5)
+        XCTAssertEqual(left.side, .left)
+        XCTAssertEqual(left.offset.width - position(.notch, spriteX: 120, spriteYOffset: -5).offset.width, -12.8, accuracy: 0.0001)
+        XCTAssertEqual(left.offset.height, -5)
+    }
+
+    // The crowd's smaller sprites pull a name beside them in by the same rule.
+    func testNameBesideASmallerSpriteOfACrowdStandsCloser() {
+        XCTAssertEqual(
+            position(.notch, spriteX: -120, spriteYOffset: -5, spriteSize: 48),
+            SpriteNameLabelPosition(side: .right, offset: CGSize(width: -94, height: -5))
+        )
+    }
+
+    // MARK: - Following the sprite
+
+    // The island places the name from the sprite's place: where it stands now and as big as it is now.
+    func testNameFollowsAStrollingGrownSpriteUnderTheNotch() {
+        let start = Date(timeIntervalSinceReferenceDate: 1_000)
+        let place = SpritePlace(
+            home: CGPoint(x: -60, y: -30),
+            size: 64,
+            growth: 1.4,
+            headroom: 110,
+            stroll: GrassSpriteStroll(
+                seed: "followed",
+                clock: StrollClock(runningSince: start),
+                room: GrassSpriteStroll.Area(x: -20...20, y: -8...8),
+                reduceMotion: false
+            )
+        )
+        var anchors = Set<[CGFloat]>()
+
+        for date in stride(from: 0, through: 3600, by: 0.5).map(start.addingTimeInterval) {
+            let spot = place.position(at: date)
+            let label = position(.notch, spriteX: spot.x, spriteYOffset: spot.y, spriteSize: place.size(at: date))
+
+            // 22pt up at the very least, there is always room for the name under the feet.
+            XCTAssertEqual(label, SpriteNameLabelPosition(side: .below, offset: CGSize(width: spot.x, height: spot.y + 2)))
+            anchors.insert([label.offset.width, label.offset.height])
+        }
+        XCTAssertGreaterThan(anchors.count, 1)
+    }
+
     // Above a sprite at the back, the name would start 12pt from the top of the island: inside the notch.
     func testNotchIslandPutsTheNameUnderTheFeet() {
         XCTAssertEqual(

@@ -74,6 +74,13 @@ struct FloatingPanelContentView: View {
             * panelScale
     }
 
+    /// How far below its top edge this island's sprites must stay, standing and grown. The header's
+    /// buttons hang over it as they do over the notch's, and a sprite reaching behind them would
+    /// take their clicks: its tap target lies on top. There is no notch above this window to add.
+    static func islandCeiling(panelScale: CGFloat) -> CGFloat {
+        NotchContentView.islandCeiling(panelScale: panelScale)
+    }
+
     /// With the island turned off in the settings there is no farm to make room for.
     static func extraIslandHeight(mode: ExpandedPanelMode, panelScale: CGFloat) -> CGFloat {
         mode == .compact ? 0 : extraIslandHeight * panelScale
@@ -130,6 +137,7 @@ struct FloatingPanelContentView: View {
                 if showsGrassIsland {
                     GrassIslandView(
                         sessions: sessionStore.islandSessions,
+                        ceiling: Self.islandCeiling(panelScale: panelScale),
                         selectedSessionId: sessionStore.selectedSessionId,
                         hoveredSessionId: hoveredSessionId
                     )
@@ -141,6 +149,7 @@ struct FloatingPanelContentView: View {
             if showsGrassIsland {
                 GrassTapOverlay(
                     sessions: sessionStore.islandSessions,
+                    ceiling: Self.islandCeiling(panelScale: panelScale),
                     hoveredSessionId: $hoveredSessionId,
                     onSelectSession: selectGrassSession
                 )
@@ -176,6 +185,7 @@ struct FloatingPanelContentView: View {
                 ClickThroughHoverTracker(
                     controller: controller,
                     targets: hoverTargets(listAnchors: listAnchors, in: proxy),
+                    spriteTargets: hoverSpriteTargets(islandWidth: proxy.size.width),
                     hoveredSessionId: $hoveredSessionId
                 )
             }
@@ -183,7 +193,7 @@ struct FloatingPanelContentView: View {
         .clipShape(RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous))
         .coordinateSpace(.named(Self.contentSpace))
         .environment(\.panelScale, panelScale)
-        // No notch above this island: the hover name sits over the sprite and sprites grow freely.
+        // No notch above this island: the hover name sits over the sprite.
         .environment(\.islandPlacement, .floating)
         // The notch panel's occlusion says nothing about this window: its sprites hold still
         // while the display sleeps or while it steps aside for the open notch.
@@ -278,37 +288,32 @@ struct FloatingPanelContentView: View {
         }
     }
 
-    /// The same places the island and the session list put their sprites and rows.
+    /// The same places the session list puts its rows. The sprites are looked up apart, because they move.
     private func hoverTargets(listAnchors: SessionListAnchors, in proxy: GeometryProxy) -> FloatingPanelHover.Targets {
         var targets = FloatingPanelHover.Targets()
-        if showsGrassIsland {
-            let islandSize = CGSize(width: proxy.size.width, height: grassHeight)
-            let sessions = sessionStore.islandSessions
-            let places = SpriteLayout.places(
-                for: sessions,
-                islandSize: islandSize,
-                panelScale: panelScale,
-                reduceMotion: reduceMotion
-            )
-            let now = Date()
-            targets.sprites = SpriteLayout.depthSorted(sessions).compactMap { session in
-                guard let place = places[session.id] else { return nil }
-                // Where the sprite stands right now (strolls move it) and how big it is (context growth).
-                let position = place.position(at: now)
-                return FloatingPanelHover.Target(
-                    sessionId: session.id,
-                    frame: FloatingPanelHover.spriteFrame(
-                        xOffset: position.x,
-                        yOffset: position.y,
-                        spriteSize: place.size * SpriteGrowth.scale(for: session),
-                        islandSize: islandSize
-                    )
-                )
-            }
-        }
         targets.rows = listAnchors.rows.map { FloatingPanelHover.Target(sessionId: $0.sessionId, frame: proxy[$0.bounds]) }
         targets.rowsViewport = listAnchors.viewport.map { proxy[$0] } ?? .null
         return targets
+    }
+
+    /// Where the island's sprites are at a given moment: the same places, at the same sizes, the island
+    /// draws them and their tap targets at. A strolling sprite moves, so this is asked again each time
+    /// the cursor does.
+    private func hoverSpriteTargets(islandWidth: CGFloat) -> (Date) -> [FloatingPanelHover.Target] {
+        guard showsGrassIsland else { return { _ in [] } }
+        let islandSize = CGSize(width: islandWidth, height: grassHeight)
+        let sessions = sessionStore.islandSessions
+        let places = SpriteLayout.places(
+            for: sessions,
+            islandSize: islandSize,
+            ceiling: Self.islandCeiling(panelScale: panelScale),
+            panelScale: panelScale,
+            reduceMotion: reduceMotion
+        )
+        let sessionIds = SpriteLayout.depthSorted(sessions).map(\.id)
+        return { date in
+            FloatingPanelHover.spriteTargets(sessionIds: sessionIds, places: places, islandSize: islandSize, at: date)
+        }
     }
 
     private var opacityMenu: some View {
@@ -426,11 +431,17 @@ struct FloatingPanelContentView: View {
 /// it is redrawn as the cursor moves.
 private struct ClickThroughHoverTracker: View {
     let controller: FloatingPanelController
+    /// The session rows, which stay put between layouts.
     let targets: FloatingPanelHover.Targets
+    /// The island's sprites at a moment. They stroll, so they are placed when the cursor is looked up.
+    let spriteTargets: (Date) -> [FloatingPanelHover.Target]
     @Binding var hoveredSessionId: String?
 
     private var sessionUnderCursor: String? {
-        controller.clickThroughCursor.flatMap(targets.sessionId(at:))
+        guard let cursor = controller.clickThroughCursor else { return nil }
+        var targets = targets
+        targets.sprites = spriteTargets(Date())
+        return targets.sessionId(at: cursor)
     }
 
     var body: some View {
