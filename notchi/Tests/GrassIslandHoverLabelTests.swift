@@ -266,4 +266,29 @@ final class GrassIslandHoverLabelTests: XCTestCase {
         let enlarged = try paintedBounds(SpriteNameLabelPosition(side: .below, offset: offset), panelScale: 1.25)
         XCTAssertLessThanOrEqual(enlarged.height, SpriteNameLabelPosition.labelHeight(panelScale: 1.25))
     }
+
+    // The floating window has header buttons over its island too; a name above a back sprite would hide under them.
+    func testFloatingNameMovesUnderTheFeetWhenAboveWouldReachTheHeaderButtons() {
+        let backSprite = SpriteNameLabelPosition.resolve(
+            placement: .floating,
+            spriteX: 0,
+            spriteYOffset: -150,
+            spriteSize: 64,
+            labelHeight: 17,
+            islandHeight: 240,
+            ceiling: 40
+        )
+        XCTAssertEqual(backSprite.side, .below)
+
+        let frontSprite = SpriteNameLabelPosition.resolve(
+            placement: .floating,
+            spriteX: 0,
+            spriteYOffset: -20,
+            spriteSize: 64,
+            labelHeight: 17,
+            islandHeight: 240,
+            ceiling: 40
+        )
+        XCTAssertEqual(frontSprite.side, .above)
+    }
 }

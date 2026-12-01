@@ -76,29 +76,47 @@ struct SpriteNameLabelPosition: Equatable {
         spriteX: CGFloat,
         spriteYOffset: CGFloat,
         spriteSize: CGFloat,
-        labelHeight: CGFloat
+        labelHeight: CGFloat,
+        islandHeight: CGFloat = .infinity,
+        ceiling: CGFloat = 0
     ) -> SpriteNameLabelPosition {
         switch placement {
         case .floating:
-            return SpriteNameLabelPosition(
-                side: .above,
-                offset: CGSize(width: spriteX, height: spriteYOffset - spriteSize - gap)
-            )
-        case .notch:
-            // Above a sprite at the back of the island is the notch itself, so the name goes under its feet.
-            if -spriteYOffset >= labelHeight + gap * 2 {
+            // Above the sprite, unless that would run into the header buttons over the island's top:
+            // then it goes under the feet, as in the notch.
+            let labelTop = islandHeight + spriteYOffset - spriteSize - gap - labelHeight
+            if labelTop >= ceiling {
                 return SpriteNameLabelPosition(
-                    side: .below,
-                    offset: CGSize(width: spriteX, height: spriteYOffset + gap)
+                    side: .above,
+                    offset: CGSize(width: spriteX, height: spriteYOffset - spriteSize - gap)
                 )
             }
-            // A sprite at the front stands too close to the island's bottom edge, which clips. Its name
-            // goes beside it at foot height, toward the middle, where there is more island to fit it.
-            let reach = spriteSize / 2 + gap
-            return spriteX < 0
-                ? SpriteNameLabelPosition(side: .right, offset: CGSize(width: spriteX + reach, height: spriteYOffset))
-                : SpriteNameLabelPosition(side: .left, offset: CGSize(width: spriteX - reach, height: spriteYOffset))
+            return underOrBeside(spriteX: spriteX, spriteYOffset: spriteYOffset, spriteSize: spriteSize, labelHeight: labelHeight)
+        case .notch:
+            return underOrBeside(spriteX: spriteX, spriteYOffset: spriteYOffset, spriteSize: spriteSize, labelHeight: labelHeight)
         }
+    }
+
+    private static func underOrBeside(
+        spriteX: CGFloat,
+        spriteYOffset: CGFloat,
+        spriteSize: CGFloat,
+        labelHeight: CGFloat
+    ) -> SpriteNameLabelPosition {
+        // Above a sprite at the back of the island is the header (the notch, or the window's buttons),
+        // so the name goes under its feet.
+        if -spriteYOffset >= labelHeight + gap * 2 {
+            return SpriteNameLabelPosition(
+                side: .below,
+                offset: CGSize(width: spriteX, height: spriteYOffset + gap)
+            )
+        }
+        // A sprite at the front stands too close to the island's bottom edge, which clips. Its name
+        // goes beside it at foot height, toward the middle, where there is more island to fit it.
+        let reach = spriteSize / 2 + gap
+        return spriteX < 0
+            ? SpriteNameLabelPosition(side: .right, offset: CGSize(width: spriteX + reach, height: spriteYOffset))
+            : SpriteNameLabelPosition(side: .left, offset: CGSize(width: spriteX - reach, height: spriteYOffset))
     }
 }
 
@@ -245,7 +263,9 @@ struct GrassIslandView: View {
                                 spriteX: spot.x,
                                 spriteYOffset: spot.y,
                                 spriteSize: place.size(at: timeline.date),
-                                labelHeight: SpriteNameLabelPosition.labelHeight(panelScale: panelScale)
+                                labelHeight: SpriteNameLabelPosition.labelHeight(panelScale: panelScale),
+                                islandHeight: geometry.size.height,
+                                ceiling: ceiling
                             )
                         )
                         // Eases along with its sprite when that grows or is moved to a new spot.
