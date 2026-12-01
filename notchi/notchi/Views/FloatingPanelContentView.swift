@@ -138,6 +138,8 @@ struct FloatingPanelContentView: View {
         }
         .clipShape(RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous))
         .environment(\.panelScale, panelScale)
+        // No notch above this island: the hover name sits over the sprite and sprites grow freely.
+        .environment(\.islandPlacement, .floating)
         // The notch panel's occlusion says nothing about this window: its sprites hold still
         // while the display sleeps or while it steps aside for the open notch.
         .environment(\.isAnimationPaused, animationVisibility.isDisplayAsleep || controller.isSuspended)

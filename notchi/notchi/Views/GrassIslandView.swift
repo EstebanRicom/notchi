@@ -46,6 +46,84 @@ enum SpriteLayout {
     }
 }
 
+/// Where the island is shown. In the notch its top edge is the screen's, behind the notch and the header
+/// buttons, so nothing can be drawn high on it; a floating island has that room.
+enum IslandPlacement {
+    case notch
+    case floating
+}
+
+private struct IslandPlacementKey: EnvironmentKey {
+    static let defaultValue: IslandPlacement = .notch
+}
+
+extension EnvironmentValues {
+    var islandPlacement: IslandPlacement {
+        get { self[IslandPlacementKey.self] }
+        set { self[IslandPlacementKey.self] = newValue }
+    }
+}
+
+/// Where a hovered sprite's name is drawn. `offset` runs from the middle of the island's bottom edge to the
+/// point of the label that `anchor` names, so the label never has to be measured to be placed.
+struct SpriteNameLabelPosition: Equatable {
+    enum Side {
+        case above, below, left, right
+    }
+
+    let side: Side
+    let offset: CGSize
+
+    static let gap: CGFloat = 2
+    private static let baseLabelHeight: CGFloat = 17
+
+    /// The room the label's single line takes; its text follows the panel's font scale.
+    static func labelHeight(panelScale: CGFloat) -> CGFloat {
+        baseLabelHeight * PanelTypography.fontScale(panelScale: panelScale)
+    }
+
+    var anchor: Alignment {
+        switch side {
+        case .above: .bottom
+        case .below: .top
+        case .left: .bottomTrailing
+        case .right: .bottomLeading
+        }
+    }
+
+    /// `spriteX` is the sprite's center from the island's center, and `spriteYOffset` its feet from the
+    /// island's bottom edge (negative is up), as the sprite itself is offset.
+    static func resolve(
+        placement: IslandPlacement,
+        spriteX: CGFloat,
+        spriteYOffset: CGFloat,
+        spriteSize: CGFloat,
+        labelHeight: CGFloat
+    ) -> SpriteNameLabelPosition {
+        switch placement {
+        case .floating:
+            return SpriteNameLabelPosition(
+                side: .above,
+                offset: CGSize(width: spriteX, height: spriteYOffset - spriteSize - gap)
+            )
+        case .notch:
+            // Above a sprite at the back of the island is the notch itself, so the name goes under its feet.
+            if -spriteYOffset >= labelHeight + gap * 2 {
+                return SpriteNameLabelPosition(
+                    side: .below,
+                    offset: CGSize(width: spriteX, height: spriteYOffset + gap)
+                )
+            }
+            // A sprite at the front stands too close to the island's bottom edge, which clips. Its name
+            // goes beside it at foot height, toward the middle, where there is more island to fit it.
+            let reach = spriteSize / 2 + gap
+            return spriteX < 0
+                ? SpriteNameLabelPosition(side: .right, offset: CGSize(width: spriteX + reach, height: spriteYOffset))
+                : SpriteNameLabelPosition(side: .left, offset: CGSize(width: spriteX - reach, height: spriteYOffset))
+        }
+    }
+}
+
 struct IslandBackgroundView: View {
     let background: IslandBackground
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -125,6 +203,8 @@ struct GrassIslandView: View {
     @AppStorage(AppSettings.islandBackgroundKey) private var backgroundRaw = IslandBackground.grassland.rawValue
     @Environment(\.panelScale) private var panelScale
     @Environment(\.isAnimationPaused) private var isAnimationPaused
+    @Environment(\.islandPlacement) private var islandPlacement
+    @Environment(\.islandNotchHeight) private var islandNotchHeight
 
     let sessions: [SessionData]
     var selectedSessionId: String?
@@ -137,6 +217,12 @@ struct GrassIslandView: View {
 
     var body: some View {
         GeometryReader { geometry in
+            let growthRoom = SpriteGrowthRoom(
+                placement: islandPlacement,
+                islandHeight: geometry.size.height,
+                notchHeight: islandNotchHeight,
+                spriteSize: SpriteLayout.size * SpriteLayout.spriteScale(panelScale: panelScale)
+            )
             ZStack(alignment: .bottom) {
                 IslandBackgroundView(background: IslandBackground.resolve(backgroundRaw))
                     .frame(width: geometry.size.width, height: geometry.size.height)
@@ -156,7 +242,7 @@ struct GrassIslandView: View {
                                 totalWidth: geometry.size.width,
                                 reduceMotion: reduceMotion
                             ),
-                            growth: SpriteGrowth.scale(for: session),
+                            growth: growthRoom.scale(for: session),
                             glowOpacity: glowOpacity(for: session.id),
                             hueRotation: appearance.spriteHueRotation(for: session)
                         )
@@ -174,14 +260,17 @@ struct GrassIslandView: View {
                     )
                     // Follows a strolling sprite at the same rate as its tap target.
                     TimelineView(.animation(minimumInterval: 1.0 / 10, paused: isAnimationPaused || !stroll.isActive)) { timeline in
-                        SpriteNameLabel(name: Self.hoverLabel(for: hovered))
-                            .offset(
-                                x: SpriteLayout.xOffset(xPosition: hovered.spriteXPosition, totalWidth: geometry.size.width)
-                                    + stroll.pose(at: timeline.date).xOffset,
-                                y: hovered.spriteYOffset - SpriteLayout.size * SpriteLayout.spriteScale(panelScale: panelScale) - 2
-                            )
+                        let position = SpriteNameLabelPosition.resolve(
+                            placement: islandPlacement,
+                            spriteX: SpriteLayout.xOffset(xPosition: hovered.spriteXPosition, totalWidth: geometry.size.width)
+                                + stroll.pose(at: timeline.date).xOffset,
+                            spriteYOffset: hovered.spriteYOffset,
+                            spriteSize: growthRoom.spriteSize,
+                            labelHeight: SpriteNameLabelPosition.labelHeight(panelScale: panelScale)
+                        )
+                        SpriteNameLabel(name: Self.hoverLabel(for: hovered), position: position)
+                            .modifier(SpriteGrowthLift(session: hovered, side: position.side, room: growthRoom))
                     }
-                    .modifier(SpriteGrowthLift(session: hovered, islandHeight: geometry.size.height))
                     .transition(.opacity)
                 }
             }
@@ -191,7 +280,7 @@ struct GrassIslandView: View {
         .allowsHitTesting(false)
     }
 
-    /// The name shown above a hovered sprite: its Claude Code session name, else its folder.
+    /// The name shown by a hovered sprite: its Claude Code session name, else its folder.
     static func hoverLabel(for session: SessionData) -> String {
         session.claudeSessionName ?? session.projectName
     }
@@ -221,8 +310,9 @@ struct GrassIslandView: View {
 }
 
 /// Names the hovered sprite, so a sprite can be matched to its session without opening it.
-private struct SpriteNameLabel: View {
+struct SpriteNameLabel: View {
     let name: String
+    let position: SpriteNameLabelPosition
 
     var body: some View {
         Text(name)
@@ -233,6 +323,9 @@ private struct SpriteNameLabel: View {
             .padding(.vertical, 2)
             .background(Color.black.opacity(0.75), in: Capsule())
             .fixedSize()
+            // No size of its own, so the label hangs from the one point `position` pins.
+            .frame(width: 0, height: 0, alignment: position.anchor)
+            .offset(position.offset)
     }
 }
 
@@ -268,9 +361,19 @@ struct GrassTapOverlay: View {
     var onSelectSession: ((String) -> Void)?
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.panelScale) private var panelScale
+    @Environment(\.islandPlacement) private var islandPlacement
+    @Environment(\.islandNotchHeight) private var islandNotchHeight
 
     var body: some View {
         GeometryReader { geometry in
+            // The same room the island draws its sprites in, so each target is the size of its sprite.
+            let growthRoom = SpriteGrowthRoom(
+                placement: islandPlacement,
+                islandHeight: geometry.size.height,
+                notchHeight: islandNotchHeight,
+                spriteSize: SpriteLayout.size * SpriteLayout.spriteScale(panelScale: panelScale)
+            )
             ZStack(alignment: .bottom) {
                 Color.clear
 
@@ -288,6 +391,7 @@ struct GrassTapOverlay: View {
                                     totalWidth: geometry.size.width,
                                     reduceMotion: reduceMotion
                                 ),
+                                growth: growthRoom.scale(for: session),
                                 hoveredSessionId: $hoveredSessionId,
                                 onTap: { onSelectSession?(session.id) }
                             )
@@ -316,6 +420,7 @@ private struct SpriteTapTarget: View {
     let yOffset: CGFloat
     let totalWidth: CGFloat
     let stroll: GrassSpriteStroll
+    var growth: CGFloat = 1
     @Binding var hoveredSessionId: String?
     var onTap: (() -> Void)?
 
@@ -327,8 +432,7 @@ private struct SpriteTapTarget: View {
     private static let strollFollowInterval = 1.0 / 10
 
     var body: some View {
-        let spriteSize = SpriteLayout.size * SpriteLayout.spriteScale(panelScale: panelScale)
-            * SpriteGrowth.scale(for: session)
+        let spriteSize = SpriteLayout.size * SpriteLayout.spriteScale(panelScale: panelScale) * growth
         let target = Button(action: handleTap) {
             Color.clear
                 .frame(width: spriteSize, height: spriteSize)
