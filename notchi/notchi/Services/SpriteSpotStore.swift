@@ -30,6 +30,8 @@ final class SpriteSpotStore {
     struct Hold: Equatable {
         let sessionId: String
         var feet: CGPoint
+        /// When it was picked up, which is when it starts to struggle.
+        let since: Date
     }
 
     private(set) var held: Hold?
@@ -55,7 +57,8 @@ final class SpriteSpotStore {
     }
 
     func hold(_ session: SessionData, feet: CGPoint) {
-        held = Hold(sessionId: session.id, feet: feet)
+        let since = held?.sessionId == session.id ? held?.since : nil
+        held = Hold(sessionId: session.id, feet: feet, since: since ?? now())
     }
 
     /// Lets go of the held sprite and saves where its feet are, kept on the grass.

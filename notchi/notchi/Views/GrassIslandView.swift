@@ -556,9 +556,7 @@ private struct GrassSpriteView: View {
         let spriteSize = place.size
         return TimelineView(.animation(minimumInterval: motion.frameInterval, paused: isAnimationPaused || !(motion.isAnimating || place.stroll.isActive || place.isHeld))) { timeline in
             let pose = place.stroll.pose(at: timeline.date)
-            let struggle: (degrees: Double, xOffset: CGFloat) = place.isHeld && !reduceMotion
-                ? SpritePlace.struggle(at: timeline.date)
-                : (degrees: 0, xOffset: 0)
+            let struggle = place.heldSince.map { reduceMotion ? .still : SpriteStruggle.at(timeline.date.timeIntervalSince($0), seed: sessionId) } ?? .still
             let presentation = mirroring.spriteSheetPresentation(
                 state: state,
                 seed: sessionId,
@@ -590,11 +588,12 @@ private struct GrassSpriteView: View {
             // Grown from the feet, as far as fits where the sprite stands in this frame.
             .modifier(SpriteGrowthEffect(scale: place.growth(atDepth: place.home.y + pose.yOffset)))
             .rotationEffect(.degrees(swayDegrees(at: timeline.date, amplitude: motion.swayAmplitude)), anchor: .bottom)
-            // Held up by its scruff, it swings from the top of its head.
+            // Held up by its scruff, it pulls down and twists about the top of its head.
+            .scaleEffect(x: 1 / sqrt(struggle.stretch), y: struggle.stretch, anchor: .top)
             .rotationEffect(.degrees(struggle.degrees), anchor: .top)
             .offset(
                 x: pose.xOffset + struggle.xOffset + trembleOffset(at: timeline.date, amplitude: motion.trembleAmplitude),
-                y: pose.yOffset
+                y: pose.yOffset + struggle.yOffset
                     + bobOffset(at: timeline.date, duration: motion.bobDuration, amplitude: motion.bobAmplitude)
                     - pose.hop
             )

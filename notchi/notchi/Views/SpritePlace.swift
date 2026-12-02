@@ -15,9 +15,10 @@ struct SpritePlace: Equatable {
     /// to the island's ceiling. A place made without one lets the sprite grow freely.
     var headroom: CGFloat?
     let stroll: GrassSpriteStroll
-    /// Whether someone is holding the sprite: it hangs where the pointer has it, doesn't stroll and
-    /// struggles to get down.
-    var isHeld = false
+    /// When someone picked the sprite up, while they hold it: it hangs where the pointer has it,
+    /// doesn't stroll and struggles to get down, see `SpriteStruggle`.
+    var heldSince: Date?
+    var isHeld: Bool { heldSince != nil }
 
     /// Where the sprite's feet are now.
     func position(at date: Date) -> CGPoint {
@@ -42,13 +43,6 @@ struct SpritePlace: Equatable {
     /// A held sprite follows the pointer as it moves, so its spot isn't animated.
     var arrangement: [CGFloat] { isHeld ? [size] : [home.x, home.y, size] }
 
-    /// How a held sprite thrashes: it swings from its scruff and kicks sideways, never still for long.
-    static func struggle(at date: Date) -> (degrees: Double, xOffset: CGFloat) {
-        let t = date.timeIntervalSinceReferenceDate
-        let swing = sin(t * 2 * .pi * 3.1) * 14 + sin(t * 2 * .pi * 7.3) * 5
-        let kick = sin(t * 2 * .pi * 5.7) * 2.5
-        return (swing, CGFloat(kick))
-    }
 }
 
 extension SpriteLayout {
@@ -169,7 +163,7 @@ extension SpriteLayout {
         let size = spriteSize(panelScale: panelScale, crowdScale: crowdScale(count: sessions.count))
         let separation = Self.separation(spriteSize: size)
         let grass = Self.grass(islandSize: islandSize, ceiling: ceiling, spriteSize: size)
-        let held = spots.held.flatMap { hold in sessions.first { $0.id == hold.sessionId }.map { ($0, hold.feet) } }
+        let held = spots.held.flatMap { hold in sessions.first { $0.id == hold.sessionId }.map { ($0, hold) } }
         // Where each stands before they make room for each other: where it was dropped, else the spot
         // `SessionData` drew for it. The held one hangs apart and the rest make room among themselves.
         let standing = sessions.filter { $0.id != held?.0.id }.map { session in
@@ -186,7 +180,8 @@ extension SpriteLayout {
 
         var places: [String: SpritePlace] = [:]
         if let held {
-            let (session, feet) = held
+            let (session, hold) = held
+            let feet = hold.feet
             let reach = CGSize(width: islandSize.width / 2, height: islandSize.height)
             let home = CGPoint(x: min(reach.width, max(-reach.width, feet.x)), y: min(0, max(-reach.height, feet.y)))
             places[session.id] = SpritePlace(
@@ -200,7 +195,7 @@ extension SpriteLayout {
                     room: GrassSpriteStroll.Area(x: 0...0, y: 0...0),
                     reduceMotion: true
                 ),
-                isHeld: true
+                heldSince: hold.since
             )
         }
         for (index, session) in sessions.enumerated() {

@@ -146,11 +146,56 @@ final class SpriteSpotStoreTests: XCTestCase {
         XCTAssertNil(SpriteSpotStore(defaults: defaults, now: { later }).spot(for: session))
     }
 
-    func testAHeldSpriteKeepsMovingWhileItStruggles() {
-        let start = Date(timeIntervalSinceReferenceDate: 5_000)
-        let poses = stride(from: 0.0, to: 1.0, by: 0.05).map { SpritePlace.struggle(at: start.addingTimeInterval($0)) }
+    // MARK: - Struggling
 
-        XCTAssertGreaterThan(poses.map(\.degrees).max()! - poses.map(\.degrees).min()!, 20)
-        XCTAssertTrue(poses.allSatisfy { abs($0.degrees) <= 19 && abs($0.xOffset) <= 2.5 })
+    private func struggle(over seconds: Double, seed: String = "held") -> [SpriteStruggle] {
+        stride(from: 0.0, to: seconds, by: 1.0 / 60).map { SpriteStruggle.at($0, seed: seed) }
+    }
+
+    func testItStartsFromHangingStillAndThrashesRightAway() {
+        XCTAssertEqual(SpriteStruggle.at(0, seed: "held"), .still)
+        let firstHalfSecond = struggle(over: 0.5)
+
+        XCTAssertGreaterThan(firstHalfSecond.map { abs($0.degrees) }.max()!, 10)
+    }
+
+    func testItThrashesInBurstsAndHangsAlmostStillBetweenThem() {
+        let poses = struggle(over: 10)
+        let thrashing = poses.filter { abs($0.degrees) > 10 }.count
+        let settled = poses.filter { abs($0.degrees) < 1.5 }.count
+
+        XCTAssertGreaterThan(thrashing, poses.count / 5)
+        XCTAssertGreaterThan(settled, poses.count / 20)
+    }
+
+    func testItsJerksGoBothWaysAndStayInBounds() {
+        let poses = struggle(over: 10)
+
+        XCTAssertGreaterThan(poses.map(\.degrees).max()!, 10)
+        XCTAssertLessThan(poses.map(\.degrees).min()!, -10)
+        for pose in poses {
+            XCTAssertLessThanOrEqual(abs(pose.degrees), 24)
+            XCTAssertLessThanOrEqual(abs(pose.xOffset), 3)
+            XCTAssertTrue((0...2).contains(pose.yOffset))
+            XCTAssertTrue((1...1.07).contains(pose.stretch))
+        }
+    }
+
+    func testEachSpriteStrugglesItsOwnWayAndTheSameOnEveryFrame() {
+        XCTAssertEqual(struggle(over: 3, seed: "a"), struggle(over: 3, seed: "a"))
+        XCTAssertNotEqual(struggle(over: 3, seed: "a"), struggle(over: 3, seed: "b"))
+    }
+
+    func testHoldingKeepsWhenItWasPickedUpAsItMoves() throws {
+        var clock = Date(timeIntervalSinceReferenceDate: 1_000)
+        let store = SpriteSpotStore(defaults: defaults, now: { clock })
+        let session = SessionData(sessionId: "held", provider: .claude, cwd: "/tmp/a")
+
+        store.hold(session, feet: .zero)
+        clock.addTimeInterval(2)
+        store.hold(session, feet: CGPoint(x: 30, y: -10))
+
+        XCTAssertEqual(try XCTUnwrap(store.held).since, Date(timeIntervalSinceReferenceDate: 1_000))
+        XCTAssertEqual(places([session], store: store)[session.id]?.heldSince, Date(timeIntervalSinceReferenceDate: 1_000))
     }
 }
