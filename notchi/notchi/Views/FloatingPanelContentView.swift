@@ -16,6 +16,8 @@ struct FloatingPanelContentView: View {
     @State private var showingSettings = false
     @State private var settingsPath: [SettingsScreen] = []
     @State private var showingSessionActivity = false
+    /// The subagent whose feed is open, as in the notch.
+    @State private var openSubagentId: String?
     @State private var showingUsageDetail = false
     @State private var isActivityCollapsed = false
     @State private var hoveredSessionId: String?
@@ -118,6 +120,7 @@ struct FloatingPanelContentView: View {
                 showingSettings: $showingSettings,
                 settingsPath: $settingsPath,
                 showingSessionActivity: $showingSessionActivity,
+                openSubagentId: $openSubagentId,
                 showingUsageDetail: $showingUsageDetail,
                 isActivityCollapsed: $isActivityCollapsed,
                 hoveredSessionId: $hoveredSessionId
@@ -217,6 +220,9 @@ struct FloatingPanelContentView: View {
         .onChange(of: sessionStore.activeSessionCount) { _, count in
             if count < 2 {
                 showingSessionActivity = false
+            } else if !showingSessionActivity {
+                // The session picker took over; don't reopen the subagent when it goes away.
+                openSubagentId = nil
             }
         }
     }
@@ -400,6 +406,8 @@ struct FloatingPanelContentView: View {
             }
         } else if showingUsageDetail {
             showingUsageDetail = false
+        } else if openSubagentId != nil {
+            openSubagentId = nil
         } else if showingSessionActivity {
             showingSessionActivity = false
             sessionStore.clearSelectedSession()
@@ -408,6 +416,7 @@ struct FloatingPanelContentView: View {
 
     private func selectGrassSession(_ sessionId: String) {
         showingUsageDetail = false
+        openSubagentId = nil
         guard sessionStore.activeSessionCount >= 2 else {
             if let sessionKey = ProviderSessionKey(stableId: sessionId),
                let session = sessionStore.session(for: sessionKey) {

@@ -120,6 +120,68 @@ struct SpriteNameLabelPosition: Equatable {
     }
 }
 
+/// Places each session's subagents as minis around its sprite.
+enum SubagentLayout {
+    static let scale: CGFloat = 0.5
+    static let visibleLimit = 3
+    /// Minis stand slightly in front of their parent.
+    static let forwardOffset: CGFloat = 3
+
+    // All in full-size sprite widths.
+    /// Distances from the parent's center, in order of preference; positive ones point at the island's middle.
+    private static let slots: [CGFloat] = [0.6, -0.6, 1.1, -1.1, 1.6, -1.6]
+    private static let clearanceFromSprites: CGFloat = 0.55
+    private static let clearanceFromMinis: CGFloat = 0.45
+
+    /// Each session's mini positions relative to its own sprite. Minis take spots clear of every
+    /// other sprite and mini first, and only overlap one when the island is too crowded.
+    static func xOffsets(
+        for sessions: [(xPosition: CGFloat, subagentCount: Int)],
+        spriteSize: CGFloat,
+        islandWidth: CGFloat,
+        hiddenEdgeWidth: CGFloat
+    ) -> [[CGFloat]] {
+        xOffsets(
+            forParentsAt: sessions.map {
+                (x: SpriteLayout.xOffset(xPosition: $0.xPosition, totalWidth: islandWidth), subagentCount: $0.subagentCount)
+            },
+            spriteSize: spriteSize,
+            islandWidth: islandWidth,
+            hiddenEdgeWidth: hiddenEdgeWidth
+        )
+    }
+
+    /// The same, for parents standing `x` from the island's middle: where they stand now, not where
+    /// `SessionData` first placed them.
+    static func xOffsets(
+        forParentsAt parents: [(x: CGFloat, subagentCount: Int)],
+        spriteSize: CGFloat,
+        islandWidth: CGFloat,
+        hiddenEdgeWidth: CGFloat
+    ) -> [[CGFloat]] {
+        let sessions = parents
+        let middle = islandWidth / 2
+        let edgeInset = hiddenEdgeWidth + spriteSize * scale / 2
+        let sprites = parents.map { middle + $0.x }
+        var minis: [CGFloat] = []
+
+        return zip(sessions, sprites).map { session, parent in
+            let towardMiddle: CGFloat = parent < middle ? 1 : -1
+            let spots = slots
+                .map { parent + $0 * towardMiddle * spriteSize }
+                .filter { (edgeInset...(islandWidth - edgeInset)).contains($0) }
+            let isClear = { (spot: CGFloat) in
+                sprites.allSatisfy { abs($0 - spot) >= clearanceFromSprites * spriteSize }
+                    && minis.allSatisfy { abs($0 - spot) >= clearanceFromMinis * spriteSize }
+            }
+            let placed = (spots.filter(isClear) + spots.filter { !isClear($0) })
+                .prefix(min(session.subagentCount, visibleLimit))
+            minis += placed
+            return placed.map { $0 - parent }
+        }
+    }
+}
+
 struct IslandBackgroundView: View {
     let background: IslandBackground
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -247,6 +309,25 @@ struct GrassIslandView: View {
                                     .zIndex(place.isHeld ? .greatestFiniteMagnitude : place.position(at: timeline.date).y)
                                 }
                             }
+
+                            // Above every full-size sprite, so a neighbor never hides a mini. Minis stand around
+                            // their parent wherever it is now, strolling or held, and look like it.
+                            let miniOffsets = miniOffsets(for: sessions, places: places, islandWidth: geometry.size.width)
+                            ForEach(sessions) { session in
+                                if let place = places[session.id], let xOffsets = miniOffsets[session.id], !xOffsets.isEmpty {
+                                    let spot = place.position(at: timeline.date)
+                                    SubagentSprites(
+                                        session: session,
+                                        appearance: SessionAppearance(session: session),
+                                        xOffsets: xOffsets,
+                                        size: place.size * SubagentLayout.scale
+                                    )
+                                    .offset(x: spot.x, y: spot.y + SubagentLayout.forwardOffset)
+                                    .opacity(spriteOpacity(for: session.id))
+                                    .blur(radius: spriteBlur(for: session.id))
+                                    .zIndex(.greatestFiniteMagnitude)
+                                }
+                            }
                         }
                         .frame(width: geometry.size.width, height: geometry.size.height, alignment: .bottom)
                     }
@@ -286,6 +367,20 @@ struct GrassIslandView: View {
     /// The name shown by a hovered sprite: its Claude Code session name, else its folder.
     static func hoverLabel(for session: SessionData) -> String {
         session.claudeSessionName ?? session.projectName
+    }
+
+    /// Each session's mini positions around where its sprite stands, by session id.
+    private func miniOffsets(for sessions: [SessionData], places: [String: SpritePlace], islandWidth: CGFloat) -> [String: [CGFloat]] {
+        let parents = sessions.compactMap { session in places[session.id].map { (session, $0) } }
+        guard let size = parents.first?.1.size else { return [:] }
+        let offsets = SubagentLayout.xOffsets(
+            forParentsAt: parents.map { (x: $0.1.home.x, subagentCount: $0.0.subagents.count) },
+            spriteSize: size,
+            islandWidth: islandWidth,
+            // In the notch the island runs under the panel's side padding, which the notch shape cuts off.
+            hiddenEdgeWidth: islandPlacement == .notch ? NotchConstants.expandedPanelHorizontalPadding / 2 : 0
+        )
+        return Dictionary(uniqueKeysWithValues: zip(parents.map(\.0.id), offsets))
     }
 
     private func glowOpacity(for sessionId: String) -> Double {
@@ -336,20 +431,27 @@ struct SpriteNameLabel: View {
 struct IslandHiddenSessionsBadge: View {
     let count: Int
 
-    private static let fontSize: CGFloat = 10
-
     static func tooltip(count: Int, bundle: Bundle = .main) -> String {
         String(localized: "+\(count) sessions", bundle: bundle)
     }
 
     var body: some View {
+        IslandCountBadge(count: count, fontSize: 10)
+            .help(Self.tooltip(count: count))
+    }
+}
+
+private struct IslandCountBadge: View {
+    let count: Int
+    let fontSize: CGFloat
+
+    var body: some View {
         Text(verbatim: "+\(count)")
-            .panelFont(size: Self.fontSize, weight: .bold, design: .rounded)
+            .panelFont(size: fontSize, weight: .bold, design: .rounded)
             .foregroundColor(.white)
             .padding(.horizontal, 6)
             .padding(.vertical, 2)
             .background(Color.black.opacity(0.45), in: Capsule())
-            .help(Self.tooltip(count: count))
     }
 }
 
@@ -527,6 +629,57 @@ struct GrassSpriteMotion {
 
     var bobDuration: Double {
         state.task == .working ? 1.0 : state.bobDuration
+    }
+}
+
+/// A session's running subagents as minis, positioned relative to its sprite.
+private struct SubagentSprites: View {
+    let session: SessionData
+    /// The parent's look: its minis are the same animal in the same color.
+    let appearance: SessionAppearance
+    let xOffsets: [CGFloat]
+    let size: CGFloat
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private static let badgeFontSize: CGFloat = 8
+    private static let animation = Animation.spring(response: 0.4, dampingFraction: 0.75)
+
+    var body: some View {
+        let subagents = session.activeSubagents
+        let hiddenCount = subagents.count - xOffsets.count
+
+        ZStack(alignment: .bottom) {
+            ForEach(Array(zip(subagents, xOffsets)), id: \.0.id) { subagent, xOffset in
+                GrassSpriteView(
+                    state: NotchiState(task: subagent.task, spriteFamily: appearance.spriteFamily(for: session.provider)),
+                    sessionId: subagent.id,
+                    place: SpritePlace(
+                        home: .zero,
+                        size: size,
+                        stroll: GrassSpriteStroll(
+                            seed: subagent.id,
+                            clock: session.strollClock,
+                            room: GrassSpriteStroll.Area(x: 0...0, y: 0...0),
+                            reduceMotion: true
+                        )
+                    ),
+                    hueRotation: appearance.spriteHueRotation(for: session)
+                )
+                .offset(x: xOffset)
+                // Scaling around the shared base makes a mini emerge from its parent and return to it.
+                .transition(reduceMotion ? .opacity : .scale(scale: 0.1, anchor: .bottom).combined(with: .opacity))
+            }
+
+            if hiddenCount > 0, let lastOffset = xOffsets.last {
+                IslandCountBadge(count: hiddenCount, fontSize: Self.badgeFontSize)
+                    .fixedSize()
+                    .offset(x: lastOffset, y: -size)
+                    .transition(.opacity)
+            }
+        }
+        .animation(Self.animation, value: subagents.map(\.id))
+        .animation(Self.animation, value: xOffsets)
     }
 }
 
