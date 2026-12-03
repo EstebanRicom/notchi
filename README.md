@@ -1,4 +1,49 @@
-# Notchi
+# Notchi — Pet Farm edition
+
+A fork of [Notchi](https://github.com/sk-ruban/notchi) by Ruban that turns its grass island into a little pet farm: every Claude Code session gets its own pet, its own color and its own spot, and the whole farm can pop out of the notch into a floating window.
+
+![Notchi Pet Farm demo](assets/farm/notchi-demo.gif)
+
+[▶ Watch the full demo (MP4, 1 min)](assets/farm/notchi-demo.mp4) · [⬇ Download the app](https://github.com/EstebanRicom/notchi/releases/latest)
+
+## Meet Peach and Nabito
+
+<table>
+  <tr>
+    <td align="center"><img src="assets/farm/peach.gif" alt="Peach, the orange-and-white cat" width="200"><br><b>Peach</b><br>the orange-and-white cat</td>
+    <td align="center"><img src="assets/farm/nabito.gif" alt="Nabito, the black cat" width="200"><br><b>Nabito</b><br>the black cat</td>
+  </tr>
+</table>
+
+Nine cats in twenty are Peach, nine are Nabito, and the rest are cats in one of the farm's colors.
+
+## What the Pet Farm adds
+
+- **A pet for every session.** Half of them are Claudes in color (70% of those orange), the other half a cat, frog, ghost or octopus. Each conversation keeps its pet and color for good: through restarts, `/rename` and resuming it under a new session id.
+- **Your pick.** Right-click a pet or a session row to choose its color or its animal.
+- **Names on hover.** Point at a pet to see which session it is.
+- **Pets that wander.** Idle and working pets stroll the grass, passing in front of and behind each other; a pet that is waiting for you stands still. A crowded island zooms out so six or seven fit.
+- **Growing with context.** A pet grows from 100% to 140% of its size as its session's context fills up.
+- **Pick them up.** Drag a pet to a new spot and it stays there. It does not like being held.
+- **Subagents in the family look.** A session's subagents show up as minis in their parent's animal and color.
+- **A floating window.** Pop the farm out of the notch into a window you can move, resize (80–140%), snap to a corner of the screen, lock and fade. Locked and see-through, clicks pass to the window behind it. It stays put across Spaces and steps aside while the notch is open.
+- **A reload button for usage**, for when you switch Claude accounts.
+- **A chime when a session finishes replying**, even with the terminal in front (Settings → General).
+
+These are proposed upstream as [#186](https://github.com/sk-ruban/notchi/pull/186), [#187](https://github.com/sk-ruban/notchi/pull/187), [#188](https://github.com/sk-ruban/notchi/pull/188), [#189](https://github.com/sk-ruban/notchi/pull/189), [#190](https://github.com/sk-ruban/notchi/pull/190), [#191](https://github.com/sk-ruban/notchi/pull/191) and [#192](https://github.com/sk-ruban/notchi/pull/192). This fork follows the original's `main` and stays GPL-3.0.
+
+## Install the Pet Farm edition
+
+1. Download `Notchi-PetFarm.zip` from the [latest release](https://github.com/EstebanRicom/notchi/releases/latest) and unzip it.
+2. Move `Notchi.app` to Applications. It replaces the original Notchi if you have it (they share the same app id and settings).
+3. The app is signed ad hoc, not notarized, so the first time macOS refuses to open it: right-click it → **Open** → **Open**, or run `xattr -dr com.apple.quarantine /Applications/Notchi.app`.
+4. Everything else (hooks, keychain, settings) works as described below.
+
+Automatic updates are off in this build: "Check for Updates" would install the original Notchi over it.
+
+---
+
+## About Notchi (original README)
 
 A macOS notch companion that reacts to Claude Code and Codex activity in real-time.
 

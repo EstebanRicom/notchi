@@ -46,6 +46,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate, SP
     func applicationDidFinishLaunching(_ notification: Notification) {
         AppSettings.registerDefaults()
         guard !isRunningTests else { return }
+        // A scripted tour with made-up sessions, for recording; it starts nothing else.
+        if IslandDemo.isRequested {
+            IslandDemo.start()
+            return
+        }
 
         NSApplication.shared.setActivationPolicy(.accessory)
         setupNotchWindow()
