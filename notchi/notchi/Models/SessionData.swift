@@ -272,6 +272,12 @@ final class SessionData: Identifiable {
         return yOffsetBase - CGFloat(yBits % yOffsetRange)
     }
 
+    /// Starts the stroll over from its first outing, a walk, at `date`; until then the sprite stands still.
+    /// Only the recorded demo (`IslandDemo`) uses it, to have pets set off on cue.
+    func restartStroll(at date: Date) {
+        strollClock = StrollClock(runningSince: date)
+    }
+
     func updateTask(_ newTask: NotchiTask) {
         if newTask == .working, task == .compacting, hasActiveCodexCompactionSignal {
             lastActivity = Date()

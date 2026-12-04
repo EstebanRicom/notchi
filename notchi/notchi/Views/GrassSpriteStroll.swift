@@ -38,6 +38,7 @@ struct GrassSpriteStroll: Equatable {
         var slotDurations: ClosedRange<UInt64>
         var slotMargin: TimeInterval
         var slotsPerPatch: Int
+        var walkSpeeds: ClosedRange<CGFloat>
     }
 
     nonisolated(unsafe) static var demoPace: DemoPace?
@@ -61,7 +62,7 @@ struct GrassSpriteStroll: Equatable {
     static let shuffleLengths: ClosedRange<CGFloat> = 3...15
     static let shuffleSlants: ClosedRange<CGFloat> = -0.5...0.5
     /// Points per second once a walk is under way, picked per walk.
-    static let walkSpeeds: ClosedRange<CGFloat> = 8...14
+    static var walkSpeeds: ClosedRange<CGFloat> { demoPace?.walkSpeeds ?? 8...14 }
     /// Seconds a stretch of a walk spends getting going and coming to rest, on top of its distance.
     static let settleTime: TimeInterval = 0.4
     /// Bends a stretch's ease, picked per stretch: below 1 the sprite sets off briskly and settles

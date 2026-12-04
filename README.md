@@ -4,7 +4,13 @@ A fork of [Notchi](https://github.com/sk-ruban/notchi) by Ruban that turns its g
 
 ![Notchi Pet Farm demo](assets/farm/notchi-demo.gif)
 
-[▶ Watch the full demo (MP4, 1 min)](assets/farm/notchi-demo.mp4) · [⬇ Download the app](https://github.com/EstebanRicom/notchi/releases/latest)
+[▶ Watch the full demo (MP4, 49 s)](assets/farm/notchi-demo.mp4) · [⬇ Download the app](https://github.com/EstebanRicom/notchi/releases/latest)
+
+## Why a fork
+
+I run five to seven Claude Code sessions at once, and in the notch they were a row of identical orange Claudes: I couldn't tell which one needed me without opening the panel, and the panel hides half the screen. I wanted a farm I could keep in sight, with pets I can tell apart at a glance.
+
+The original author has said Notchi stays notch-only, since that's the core of the app ([#12](https://github.com/sk-ruban/notchi/issues/12)), and most of this goes beyond that. Every change has been sent upstream as a pull request; until they land, they live here, so nobody else has to build them again. Issues and pull requests are welcome.
 
 ## Meet Peach and Nabito
 

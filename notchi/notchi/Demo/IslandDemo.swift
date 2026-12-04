@@ -59,10 +59,11 @@ enum IslandDemo {
         NSApplication.shared.setActivationPolicy(.accessory)
         // A minute of video has to show what an hour of real use does.
         GrassSpriteStroll.demoPace = .init(
-            reach: CGSize(width: 38, height: 12),
-            slotDurations: 7...9,
-            slotMargin: 0.4,
-            slotsPerPatch: 2
+            reach: CGSize(width: 70, height: 18),
+            slotDurations: 5...6,
+            slotMargin: 0.3,
+            slotsPerPatch: 2,
+            walkSpeeds: 20...28
         )
         // Its own stores, so the made-up sessions' looks, picks and spots never reach this Mac's settings.
         let defaults = UserDefaults(suiteName: "notchi-island-demo") ?? .standard
@@ -228,6 +229,10 @@ final class IslandDemoModel {
 
     func play() async {
         arrange()
+        // Everyone stands still until the wandering scene, then sets off together.
+        for session in everyone {
+            session.restartStroll(at: .distantFuture)
+        }
         ghost.updateTask(.waiting)
         await pause(0.3)
 
@@ -271,7 +276,10 @@ final class IslandDemoModel {
 
         // Wandering.
         await say("They wander while Claude works", "The one standing still with a ! needs you")
-        await pause(4.5)
+        for session in everyone where session !== ghost {
+            session.restartStroll(at: .now)
+        }
+        await pause(5)
 
         // Growing with context.
         await say("The fuller the context, the bigger the pet", "Context 0%")
