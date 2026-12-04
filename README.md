@@ -42,7 +42,7 @@ These are proposed upstream as [#186](https://github.com/sk-ruban/notchi/pull/18
 
 1. Download the DMG (`Notchi-PetFarm-….dmg`) from the [latest release](https://github.com/EstebanRicom/notchi/releases/latest).
 2. Open it and drag Notchi to Applications. It replaces the original Notchi if you have it (they share the same app id and settings).
-3. The app is signed ad hoc, not notarized, so the first time macOS refuses to open it: right-click it → **Open** → **Open**, or run `xattr -dr com.apple.quarantine /Applications/Notchi.app`.
+3. The app is signed ad hoc, not notarized, so the first time macOS refuses to open it. Go to **System Settings → Privacy & Security**, scroll down and click **Open Anyway** next to Notchi, or run `xattr -dr com.apple.quarantine /Applications/Notchi.app`.
 4. Everything else (hooks, keychain, settings) works as described below.
 
 Automatic updates are off in this build: "Check for Updates" would install the original Notchi over it.
