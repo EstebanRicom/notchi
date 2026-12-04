@@ -31,7 +31,8 @@ enum SessionLookKey {
 /// change to the odds in a later version. Picks from the Color and Pet menus still win, see `SessionAppearance`.
 @MainActor
 final class SessionLookStore {
-    static let shared = SessionLookStore()
+    /// Replaced only by the recorded demo (`IslandDemo`), so it never writes to this Mac's settings.
+    static var shared = SessionLookStore()
     static let defaultsKey = "sessionLooks"
     /// A look nobody has seen for this long is dropped the next time the store loads.
     static let retention: TimeInterval = 60 * 24 * 60 * 60

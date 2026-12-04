@@ -9,7 +9,8 @@ import SwiftUI
 @MainActor
 @Observable
 final class SessionColorStore {
-    static let shared = SessionColorStore()
+    /// Replaced only by the recorded demo (`IslandDemo`), so it never writes to this Mac's settings.
+    static var shared = SessionColorStore()
     static let defaultsKey = "sessionColors"
 
     // The isolated-deinit back-deploy shim aborts on macOS 15; this deinit only releases stored properties.

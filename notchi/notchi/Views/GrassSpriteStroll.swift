@@ -31,17 +31,28 @@ struct GrassSpriteStroll: Equatable {
         }
     }
 
+    /// A livelier pace for the recorded demo (`IslandDemo`), where a minute has to show what an hour
+    /// of real use does. Nil everywhere else.
+    struct DemoPace {
+        var reach: CGSize
+        var slotDurations: ClosedRange<UInt64>
+        var slotMargin: TimeInterval
+        var slotsPerPatch: Int
+    }
+
+    nonisolated(unsafe) static var demoPace: DemoPace?
+
     /// How far from its fixed spot a sprite strays at most. Less in depth than sideways, so walks
     /// slant a little without turning into climbs.
-    static let reach = CGSize(width: 20, height: 8)
+    static var reach: CGSize { demoPace?.reach ?? CGSize(width: 20, height: 8) }
     /// Seconds on the stroll clock per slot, fixed per sprite. A slot holds one outing of a few seconds
     /// at most, so a sprite rests far longer than it moves; moving much more than that soon gets annoying.
-    static let slotDurations: ClosedRange<UInt64> = 25...37
+    static var slotDurations: ClosedRange<UInt64> { demoPace?.slotDurations ?? 25...37 }
     /// An outing keeps this far from both ends of its slot, so two never come closer than twice this.
-    static let slotMargin: TimeInterval = 6
+    static var slotMargin: TimeInterval { demoPace?.slotMargin ?? 6 }
     /// A sprite keeps to one patch of its room for this many slots: it wanders there in the first and
     /// potters about in the rest.
-    static let slotsPerPatch = 3
+    static var slotsPerPatch: Int { demoPace?.slotsPerPatch ?? 3 }
     /// How the slots spent pottering divide up; the sprite rests in what is left.
     static let shuffleShare = 0.6
     static let lookAroundShare = 0.2

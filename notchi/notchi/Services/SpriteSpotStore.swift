@@ -10,7 +10,8 @@ import Observation
 @MainActor
 @Observable
 final class SpriteSpotStore {
-    static let shared = SpriteSpotStore()
+    /// Replaced only by the recorded demo (`IslandDemo`), so it never writes to this Mac's settings.
+    static var shared = SpriteSpotStore()
     static let defaultsKey = "spriteSpots"
     static let retention: TimeInterval = 60 * 24 * 60 * 60
 
